@@ -43,8 +43,8 @@ class DownloadTask:
         allowed = {item.name for item in cls.__dataclass_fields__.values()}
         values = {key: value for key, value in record.items() if key in allowed}
         task = cls(**values)
-        # A process cannot still be downloading after an application restart.
-        if task.status in {"downloading", "pausing", "cancelling"}:
+        # Queued/running tasks from a previous process require explicit user resume.
+        if task.status in {"queued", "downloading", "pausing", "cancelling", "retrying"}:
             task.status = "paused"
         if task.status == "completed":
             task.speed = 0.0
