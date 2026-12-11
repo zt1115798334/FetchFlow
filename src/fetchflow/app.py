@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QApplication
 from fetchflow import __version__
 from fetchflow.core.database import TaskRepository
 from fetchflow.ui.main_window import MainWindow
+from fetchflow.ui.theme import APP_QSS
 
 
 def main() -> None:
@@ -18,6 +19,7 @@ def main() -> None:
     app = QApplication(sys.argv)
     app.setApplicationDisplayName(f"FetchFlow {__version__}")
     app.setStyle("Fusion")
+    app.setStyleSheet(APP_QSS)
 
     data_root = Path(
         QStandardPaths.writableLocation(
