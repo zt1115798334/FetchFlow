@@ -9,11 +9,15 @@
 - Redesigned the task table with in-row progress bars and clearer information hierarchy.
 - Added a unified graphite / orange QSS theme in `ui/theme.py`.
 - Redesigned the curl import dialog with a clearer command input and save-location section.
-- Added minimum window dimensions and layout-based resizing.
+- Added task search across filename, URL, destination directory and error text.
+- Added combined status filtering for queued, downloading, retrying, paused, completed, failed and cancelled tasks.
+- Search and filters affect only visible rows; queue state, task persistence and KPI totals remain based on the complete task collection.
+- Selection and batch operations now resolve tasks by stable task ID rather than visible table row index.
 
-### Documentation
+### Documentation and tests
 - Added `docs/UI_DESIGN.md` covering design tokens, layout, interactions and UI boundaries.
-- Updated architecture and setup documentation for 0.2.0.
+- Added `ui/task_filter.py` with focused unit tests for search and status filtering.
+- Updated README and architecture documentation.
 
 ### Compatibility
 - Preserved the existing download worker, SQLite persistence, queue controls and curl parser.
