@@ -2,6 +2,12 @@
 
 ## 0.2.0 — Cockpit-inspired desktop workspace
 
+### Static browser preview
+- Added `preview/index.html`, a standalone HTML/CSS/JavaScript visual prototype that opens directly in a browser without a build step.
+- Added responsive layout, sample task dashboard, search, status filter and add-task dialog interactions.
+- Clearly labels sample data and non-functional download controls; real downloads remain in the PySide6 application.
+- Added `docs/STATIC_PREVIEW.md` with usage, scope and acceptance checklist.
+
 ### UI / UX
 - Replaced the basic toolbar-first window with a dark, cockpit-inspired download workspace.
 - Added a persistent left information rail, page header and live engine status.
