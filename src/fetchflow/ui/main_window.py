@@ -25,6 +25,21 @@ class MainWindow(QMainWindow):
         self.tasks: list[DownloadTask] = repository.load_all()
         self.workers: dict[str, DownloadWorker] = {}
         self.max_workers = 5
+        self.queue_enabled = False
+
+        # Reconcile persisted state with files left on disk after an earlier run.
+        for task in self.tasks:
+            target = Path(task.target_path)
+            part = Path(task.part_path)
+            if target.exists():
+                task.status = "completed"
+                task.downloaded = target.stat().st_size
+                task.total = task.downloaded
+                task.speed = 0.0
+            elif part.exists():
+                task.downloaded = part.stat().st_size
+                task.speed = 0.0
+            self.repository.save(task)
 
         self.setWindowTitle("FetchFlow — 智能批量下载管理器")
         self.resize(1180, 680)
@@ -124,6 +139,10 @@ class MainWindow(QMainWindow):
                 duplicates.append(task.filename)
                 continue
             existing.add(key)
+            target = Path(task.target_path)
+            if target.exists():
+                duplicates.append(f"{task.filename}（目标文件已存在，未添加）")
+                continue
             self.tasks.append(task)
             self.repository.save(task)
             added += 1
@@ -131,10 +150,11 @@ class MainWindow(QMainWindow):
         self._refresh_table()
         message = f"已添加 {added} 个任务。"
         if duplicates:
-            message += "\n以下同目录同名任务已跳过：\n" + "\n".join(duplicates[:12])
+            message += "\n以下任务已跳过：\n" + "\n".join(duplicates[:12])
         QMessageBox.information(self, "添加任务", message)
 
     def _start_all(self) -> None:
+        self.queue_enabled = True
         for task in self.tasks:
             if task.status in {"queued", "paused"}:
                 task.status = "queued"
@@ -153,11 +173,16 @@ class MainWindow(QMainWindow):
         self._refresh_table()
 
     def _resume_selected(self) -> None:
-        for task in self._selected_tasks():
+        selected = self._selected_tasks()
+        resumed = False
+        for task in selected:
             if task.status in {"paused", "failed", "cancelled"}:
                 task.status = "queued"
                 task.error = ""
                 self.repository.save(task)
+                resumed = True
+        if resumed:
+            self.queue_enabled = True
         self._refresh_table()
         self._pump_queue()
 
@@ -173,11 +198,15 @@ class MainWindow(QMainWindow):
         self._refresh_table()
 
     def _retry_failed(self) -> None:
+        retried = False
         for task in self.tasks:
             if task.status == "failed":
                 task.status = "queued"
                 task.error = ""
                 self.repository.save(task)
+                retried = True
+        if retried:
+            self.queue_enabled = True
         self._pump_queue()
         self._refresh_table()
 
@@ -203,6 +232,8 @@ class MainWindow(QMainWindow):
         self._refresh_table()
 
     def _pump_queue(self) -> None:
+        if not self.queue_enabled:
+            return
         active_count = len(self.workers)
         if active_count >= self.max_workers:
             return
@@ -229,6 +260,8 @@ class MainWindow(QMainWindow):
 
         if launched:
             self._refresh_table()
+        elif not any(task.status == "queued" for task in self.tasks) and not self.workers:
+            self.queue_enabled = False
 
     def _on_progress(self, task_id: str, downloaded: int, total: object, speed: float) -> None:
         task = self._find_task(task_id)
@@ -361,6 +394,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         self.scheduler.stop()
+        self.queue_enabled = False
         active = list(self.workers.values())
         for worker in active:
             worker.request_pause()
