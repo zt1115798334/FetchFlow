@@ -5,14 +5,15 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QAbstractItemView, QFrame, QHBoxLayout, QLabel, QMainWindow,
-    QMessageBox, QProgressBar, QPushButton, QSpinBox, QTableWidget,
-    QTableWidgetItem, QVBoxLayout, QWidget,
+    QComboBox, QLineEdit, QMessageBox, QProgressBar, QPushButton, QSpinBox,
+    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from fetchflow.core.database import TaskRepository
 from fetchflow.core.downloader import DownloadWorker
 from fetchflow.core.models import DownloadTask
 from fetchflow.ui.add_tasks_dialog import AddTasksDialog
+from fetchflow.ui.task_filter import filter_tasks
 
 
 class MainWindow(QMainWindow):
@@ -84,7 +85,6 @@ class MainWindow(QMainWindow):
         self.nav_download.setObjectName("SidebarItem")
         self.nav_download.setCheckable(True)
         self.nav_download.setChecked(True)
-        self.nav_download.setEnabled(False)
         side.addWidget(self.nav_download)
         side.addStretch(1)
 
@@ -186,6 +186,29 @@ class MainWindow(QMainWindow):
         toolbar.addWidget(self.concurrency)
         panel_layout.addLayout(toolbar)
 
+        filter_row = QHBoxLayout()
+        filter_row.setSpacing(9)
+        self.search_edit = QLineEdit()
+        self.search_edit.setPlaceholderText("搜索文件名、下载链接或保存路径…")
+        self.search_edit.setClearButtonEnabled(True)
+        self.search_edit.setMinimumWidth(220)
+        self.status_filter = QComboBox()
+        self.status_filter.addItem("全部状态", "all")
+        self.status_filter.addItem("等待中", "queued")
+        self.status_filter.addItem("下载中", "downloading")
+        self.status_filter.addItem("重试中", "retrying")
+        self.status_filter.addItem("已暂停", "paused")
+        self.status_filter.addItem("已完成", "completed")
+        self.status_filter.addItem("下载失败", "failed")
+        self.status_filter.addItem("已取消", "cancelled")
+        self.status_filter.setMinimumWidth(130)
+        self.filter_count = QLabel("显示全部任务")
+        self.filter_count.setObjectName("SectionHint")
+        filter_row.addWidget(self.search_edit, 1)
+        filter_row.addWidget(self.status_filter)
+        filter_row.addWidget(self.filter_count)
+        panel_layout.addLayout(filter_row)
+
         self.table = QTableWidget(0, len(self.HEADERS))
         self.table.setHorizontalHeaderLabels(self.HEADERS)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -201,6 +224,12 @@ class MainWindow(QMainWindow):
         for column, width in enumerate((190, 88, 150, 100, 100, 110, 90)):
             self.table.setColumnWidth(column, width)
         panel_layout.addWidget(self.table, 1)
+        self.empty_state = QLabel("暂无下载任务")
+        self.empty_state.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_state.setMinimumHeight(120)
+        self.empty_state.setStyleSheet("color:#7F8998;font-size:13px;")
+        self.empty_state.hide()
+        panel_layout.addWidget(self.empty_state, 1)
 
         footer = QHBoxLayout()
         self.summary = QLabel("等待添加任务")
@@ -223,6 +252,8 @@ class MainWindow(QMainWindow):
         self.retry_button.clicked.connect(self._retry_failed)
         self.remove_button.clicked.connect(self._remove_selected)
         self.concurrency.valueChanged.connect(self._set_concurrency)
+        self.search_edit.textChanged.connect(self._refresh_table)
+        self.status_filter.currentIndexChanged.connect(self._refresh_table)
         self.statusBar().showMessage("就绪  ·  下载任务和文件均保存在本机")
 
     def _metric_card(self, label: str, value: str, hint: str, accent: bool = False):
@@ -249,8 +280,14 @@ class MainWindow(QMainWindow):
         self._pump_queue()
 
     def _selected_tasks(self) -> list[DownloadTask]:
-        rows = sorted({index.row() for index in self.table.selectionModel().selectedRows()})
-        return [self.tasks[row] for row in rows if 0 <= row < len(self.tasks)]
+        selected_ids: set[str] = set()
+        for index in self.table.selectionModel().selectedRows():
+            item = self.table.item(index.row(), 0)
+            if item:
+                task_id = item.data(Qt.ItemDataRole.UserRole)
+                if task_id:
+                    selected_ids.add(str(task_id))
+        return [task for task in self.tasks if task.id in selected_ids]
 
     def _add_tasks(self) -> None:
         dialog = AddTasksDialog(self.default_directory, self)
@@ -442,13 +479,12 @@ class MainWindow(QMainWindow):
         hours, minutes = divmod(minutes, 60)
         return f"{hours:02d}:{minutes:02d}:{seconds:02d}" if hours else f"{minutes:02d}:{seconds:02d}"
 
-    def _refresh_table(self) -> None:
-        selected_ids = {task.id for task in self._selected_tasks()} if self.table.rowCount() else set()
-        self.table.setRowCount(len(self.tasks))
+    def _refresh_table(self, *_args) -> None:
+        selected_ids = {task.id for task in self._selected_tasks()}
         completed = failed = active = total_known = downloaded_known = 0
         active_speed = 0.0
 
-        for row, task in enumerate(self.tasks):
+        for task in self.tasks:
             completed += task.status == "completed"
             failed += task.status == "failed"
             active += task.status in {"downloading", "retrying"}
@@ -458,6 +494,10 @@ class MainWindow(QMainWindow):
             if task.status in {"downloading", "retrying"}:
                 active_speed += task.speed
 
+        status = self.status_filter.currentData()
+        visible_tasks = filter_tasks(self.tasks, self.search_edit.text(), status)
+        self.table.setRowCount(len(visible_tasks))
+        for row, task in enumerate(visible_tasks):
             values = [
                 task.filename, self._status_label(task.status), "",
                 self._size(task.downloaded), self._size(task.total),
@@ -470,6 +510,7 @@ class MainWindow(QMainWindow):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 if column == 0:
                     item.setToolTip(task.error or task.url)
+                    item.setData(Qt.ItemDataRole.UserRole, task.id)
                 elif column == 7:
                     item.setToolTip(task.directory)
                 self.table.setItem(row, column, item)
@@ -483,6 +524,13 @@ class MainWindow(QMainWindow):
             if task.id in selected_ids:
                 self.table.selectRow(row)
 
+        self.table.setVisible(bool(visible_tasks))
+        self.empty_state.setVisible(not visible_tasks)
+        if not self.tasks:
+            self.empty_state.setText("还没有下载任务\n点击「添加下载」导入 curl 命令")
+        else:
+            self.empty_state.setText("没有找到匹配的任务\n试试其他关键词或状态筛选")
+        self.filter_count.setText(f"显示 {len(visible_tasks)} / {len(self.tasks)} 项")
         self.metric_total.setText(str(len(self.tasks)))
         self.metric_active.setText(str(active))
         self.metric_completed.setText(str(completed))
