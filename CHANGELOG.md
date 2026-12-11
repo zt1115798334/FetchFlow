@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.0 — Cockpit-inspired desktop workspace
+
+### UI / UX
+- Replaced the basic toolbar-first window with a dark, cockpit-inspired download workspace.
+- Added a persistent left information rail, page header and live engine status.
+- Added live KPI cards for total, active, completed and failed tasks.
+- Redesigned the task table with in-row progress bars and clearer information hierarchy.
+- Added a unified graphite / orange QSS theme in `ui/theme.py`.
+- Redesigned the curl import dialog with a clearer command input and save-location section.
+- Added minimum window dimensions and layout-based resizing.
+
+### Documentation
+- Added `docs/UI_DESIGN.md` covering design tokens, layout, interactions and UI boundaries.
+- Updated architecture and setup documentation for 0.2.0.
+
+### Compatibility
+- Preserved the existing download worker, SQLite persistence, queue controls and curl parser.
+- This is a native PySide6 desktop UI, not a separate browser-based web page.
+
 ## 0.1.0 — Initial desktop release
 
 - PySide6 desktop interface and task table
