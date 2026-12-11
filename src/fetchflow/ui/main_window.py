@@ -4,7 +4,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
-    QAbstractItemView, QComboBox, QHBoxLayout, QLabel, QMainWindow,
+    QAbstractItemView, QHBoxLayout, QLabel, QMainWindow,
     QMessageBox, QProgressBar, QPushButton, QSpinBox, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
@@ -25,10 +25,6 @@ class MainWindow(QMainWindow):
         self.tasks: list[DownloadTask] = repository.load_all()
         self.workers: dict[str, DownloadWorker] = {}
         self.max_workers = 5
-
-        for task in self.tasks:
-            if task.status == "downloading":
-                task.status = "paused"
 
         self.setWindowTitle("FetchFlow — 智能批量下载管理器")
         self.resize(1180, 680)
@@ -211,6 +207,7 @@ class MainWindow(QMainWindow):
         if active_count >= self.max_workers:
             return
 
+        launched = False
         for task in self.tasks:
             if active_count >= self.max_workers:
                 break
@@ -221,14 +218,17 @@ class MainWindow(QMainWindow):
             worker.progress.connect(self._on_progress)
             worker.state_changed.connect(self._on_state_changed)
             worker.completed.connect(self._on_completed)
+            worker.finished.connect(self._on_worker_finished)
             self.workers[task.id] = worker
             task.status = "downloading"
             task.error = ""
             self.repository.save(task)
             worker.start()
             active_count += 1
+            launched = True
 
-        self._refresh_table()
+        if launched:
+            self._refresh_table()
 
     def _on_progress(self, task_id: str, downloaded: int, total: object, speed: float) -> None:
         task = self._find_task(task_id)
@@ -264,10 +264,14 @@ class MainWindow(QMainWindow):
                 except OSError:
                     pass
             self.repository.save(task)
+        self._refresh_table()
 
-        worker = self.workers.pop(task_id, None)
-        if worker:
-            worker.deleteLater()
+    def _on_worker_finished(self) -> None:
+        worker = self.sender()
+        if not isinstance(worker, DownloadWorker):
+            return
+        self.workers.pop(worker.task.id, None)
+        worker.deleteLater()
         self._refresh_table()
         QTimer.singleShot(0, self._pump_queue)
 
@@ -360,8 +364,9 @@ class MainWindow(QMainWindow):
         active = list(self.workers.values())
         for worker in active:
             worker.request_pause()
+        # Wait for network workers to release their files before the window is destroyed.
         for worker in active:
-            worker.wait(5000)
+            worker.wait()
         for task in self.tasks:
             if task.status in {"downloading", "retrying", "queued"}:
                 task.status = "paused"
