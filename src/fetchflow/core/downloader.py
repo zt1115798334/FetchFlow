@@ -39,6 +39,9 @@ class DownloadWorker(QThread):
         part = Path(self.task.part_path)
         target.parent.mkdir(parents=True, exist_ok=True)
 
+        if target.exists():
+            raise FileExistsError(f"目标文件已存在：{target}。为避免覆盖，请先移走或删除原文件。")
+
         existing = part.stat().st_size if part.exists() else 0
         headers = dict(self.task.headers)
         headers.setdefault("Accept-Encoding", "identity")
@@ -50,7 +53,7 @@ class DownloadWorker(QThread):
             headers=headers,
             stream=True,
             allow_redirects=True,
-            timeout=(20, 45),
+            timeout=(20, 8),
         ) as response:
             if response.status_code == 416:
                 content_range = response.headers.get("Content-Range", "")
@@ -60,9 +63,10 @@ class DownloadWorker(QThread):
                     except ValueError:
                         expected = -1
                     if expected >= 0 and existing == expected:
+                        if target.exists():
+                            raise FileExistsError(f"目标文件已存在：{target}")
                         os.replace(part, target)
                         return "completed"
-                # The partial file is inconsistent with the server; restart cleanly.
                 part.unlink(missing_ok=True)
                 raise requests.HTTPError("服务器拒绝 Range 请求，已清理不匹配的临时文件")
 
@@ -76,7 +80,6 @@ class DownloadWorker(QThread):
                 mode = "ab"
                 downloaded = existing
             else:
-                # A 200 response means the server ignored Range; restart from byte zero.
                 mode = "wb"
                 downloaded = 0
 
@@ -91,16 +94,15 @@ class DownloadWorker(QThread):
                 if length and length.isdigit():
                     total = downloaded + int(length)
 
-            started = time.monotonic()
-            last_tick = started
+            last_tick = time.monotonic()
             last_bytes = downloaded
 
             with part.open(mode) as output:
                 for chunk in response.iter_content(chunk_size=256 * 1024):
-                    if self._cancel_requested:
-                        return "cancelled"
-                    if self._pause_requested:
-                        return "paused"
+                    if self._cancel_requested or self._pause_requested:
+                        output.flush()
+                        self.progress.emit(self.task.id, downloaded, total, 0.0)
+                        return "cancelled" if self._cancel_requested else "paused"
                     if not chunk:
                         continue
                     output.write(chunk)
@@ -118,21 +120,31 @@ class DownloadWorker(QThread):
                     f"文件长度不完整：已接收 {downloaded} 字节，预期 {total} 字节"
                 )
 
-            # Avoid treating a short HTML error page as a successful file.
             content_type = response.headers.get("Content-Type", "").lower()
             if "text/html" in content_type and downloaded < 1024 * 1024:
                 sample = part.read_bytes()[:512].lower()
                 if b"<html" in sample or b"<!doctype html" in sample:
+                    part.unlink(missing_ok=True)
                     raise IOError("服务器返回了 HTML 页面，可能是链接失效或需要重新授权")
 
+        if target.exists():
+            raise FileExistsError(f"目标文件已存在：{target}")
         os.replace(part, target)
         self.progress.emit(self.task.id, downloaded, total, 0.0)
         return "completed"
 
     def run(self) -> None:
+        target = Path(self.task.target_path)
+        if target.exists():
+            self.completed.emit(
+                self.task.id,
+                "failed",
+                f"目标文件已存在：{target}。为避免覆盖，请先移走或删除原文件。",
+            )
+            return
+
         session = requests.Session()
         session.headers.setdefault("User-Agent", "FetchFlow/0.1.0")
-        last_error = ""
 
         try:
             for attempt in range(1, self.retries + 1):
@@ -156,7 +168,9 @@ class DownloadWorker(QThread):
                         return
                     self.completed.emit(self.task.id, "completed", "")
                     return
-                except (requests.RequestException, OSError, IOError) as exc:
+                except Exception as exc:
+                    if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+                        raise
                     last_error = str(exc)
                     if self._cancel_requested:
                         self.completed.emit(self.task.id, "cancelled", "")
