@@ -1,8 +1,21 @@
 # FetchFlow
 
-**FetchFlow** 是一个基于 Python + PySide6 的桌面批量下载管理器。支持导入 curl 命令、并发下载、HTTP Range 断点续传、任务暂停/恢复、失败重试和 SQLite 任务持久化。
+**FetchFlow** 是一个基于 Python + PySide6 的 Windows 桌面批量下载管理器。通过粘贴一条或多条 `curl` / `curl.exe` 命令创建下载任务，支持并发下载、断点续传、暂停恢复、失败重试和 SQLite 任务持久化。
 
-> 当前版本：0.1.0（首个可运行桌面版）
+> **当前版本：0.2.0** — 深色座舱风格桌面工作台
+
+## 0.2.0 界面预览说明
+
+0.2.0 将基础窗口升级为现代化下载工作台，视觉参考现代智能汽车座舱与小米汽车车机的设计语言：
+
+- 石墨黑背景、分层深色卡片与克制的橙色强调色
+- 左侧工作区信息栏、顶部页面标题和下载引擎状态
+- 总任务数、进行中、已完成、失败任务四张实时概览卡片
+- 带进度条的任务表格，展示状态、速度、剩余时间和保存位置
+- 重新设计的 curl 导入对话框
+- 统一 QSS 主题，窗口布局随尺寸变化
+
+该界面是 **PySide6 原生桌面 UI**，不是单独的 Web 页面；所有概览数据均由实际任务状态计算，不使用演示数据。详细规范见 [UI 设计文档](docs/UI_DESIGN.md)。
 
 ## 功能
 
@@ -19,12 +32,14 @@
 ## 环境要求
 
 - Windows 10/11（其他支持 Qt 的桌面系统也可尝试）
-- Python 3.14.8（项目目标环境）；建议使用 64 位 Python
+- Python 3.14.8（当前目标开发环境）；建议使用 64 位 Python
 - pip
 
 ## 安装与运行
 
 ```powershell
+git clone https://github.com/zt1115798334/FetchFlow.git
+cd FetchFlow
 py -3.14 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
@@ -34,47 +49,44 @@ python -m fetchflow
 
 如果当前终端没有 `py -3.14` 启动器，可使用已安装的 Python 3.14 创建虚拟环境。
 
-## 项目结构
-
-```text
-FetchFlow/
-├─ src/fetchflow/
-│  ├─ __init__.py
-│  ├─ __main__.py
-│  ├─ app.py
-│  ├─ core/
-│  │  ├─ __init__.py
-│  │  ├─ curl_parser.py
-│  │  ├─ database.py
-│  │  ├─ downloader.py
-│  │  └─ models.py
-│  └─ ui/
-│     ├─ __init__.py
-│     ├─ add_tasks_dialog.py
-│     └─ main_window.py
-├─ tests/
-│  └─ test_curl_parser.py
-├─ .gitignore
-├─ pyproject.toml
-├─ requirements.txt
-└─ README.md
-```
-
 ## 使用方法
 
 1. 启动 FetchFlow。
-2. 点击“添加任务”，粘贴 curl 命令；多条命令可逐行粘贴。
-3. 选择下载目录并确认。
-4. 选中任务后点击“开始”或“开始全部”。
-5. 下载中的任务可以暂停、继续或取消；失败任务可以重试。
+2. 点击“添加下载”，粘贴 curl 命令；多条命令可一次粘贴。
+3. 选择下载目录并点击“解析并添加任务”。
+4. 检查任务列表，点击“开始全部”启动队列。
+5. 选中任务后可暂停、继续或取消；失败任务可以重试。
 
-支持以下输入示例：
+示例：
 
 ```bash
 curl.exe -L -C - "https://example.com/archive.zip" -o "archive.zip" -A "FetchFlow"
 ```
 
 程序不会执行粘贴的 shell 命令，而是解析其中支持的 HTTP 参数并使用 Python requests 发起请求。
+
+## 项目结构
+
+```text
+FetchFlow/
+├─ docs/
+│  ├─ ARCHITECTURE.md
+│  └─ UI_DESIGN.md
+├─ src/fetchflow/
+│  ├─ core/                 # 下载、解析、模型、SQLite
+│  ├─ ui/
+│  │  ├─ add_tasks_dialog.py
+│  │  ├─ main_window.py
+│  │  └─ theme.py           # 0.2.0 全局视觉规范
+│  ├─ app.py
+│  └─ __main__.py
+├─ tests/
+├─ .github/workflows/tests.yml
+├─ CHANGELOG.md
+├─ README.md
+├─ pyproject.toml
+└─ requirements.txt
+```
 
 ## 数据与安全
 
@@ -91,12 +103,14 @@ pip install -e .[dev]
 pytest
 ```
 
+CI 在 Windows 环境使用 Python 3.12、3.13 和 3.14 运行测试。自动化测试通过不等于已完成人工 GUI 视觉验收。
+
 ## 版本规划
 
-- **0.1.0**：桌面基础版、curl 导入、并发下载、暂停/恢复、取消、重试、断点续传、SQLite 持久化。
-- **0.2.x**：下载完整性校验、代理与限速、链接检测、任务过滤和日志。
-- **0.3.x**：更完善的任务队列、优先级、统计与设置。
-- **1.0.0**：稳定性打磨、打包发布和自动更新方案评估。
+- **0.1.0**：基础桌面版、curl 导入、并发下载、暂停/恢复、取消、重试、断点续传、SQLite 持久化。
+- **0.2.0**：座舱风格桌面工作台、实时概览卡片、任务进度视觉优化、curl 导入对话框改版。
+- **0.3.x**：下载完整性校验、代理与限速、任务搜索筛选、下载历史和设置页。
+- **1.0.0**：稳定性打磨、Windows 安装包与自动更新方案评估。
 
 ## License
 
